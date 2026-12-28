@@ -1,0 +1,6 @@
+{
+  "name": "MTech Club Lagos",
+  "description": "Shaping Tomorrow's Innovators Today. Practical technology education in AI, coding, cybersecurity, networking, robotics, and computer hardware in Lagos, Nigeria.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

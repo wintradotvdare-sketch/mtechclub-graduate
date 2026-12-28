@@ -1,0 +1,156 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'wintradotvdare@gmail.com')
+      );
+    }
+
+    function isValidStudentLevel(level) {
+      return level is string && level in [
+        'Primary School',
+        'Junior Secondary (JSS 1–3)',
+        'Senior Secondary (SSS 1–3)',
+        'Graduating Student',
+        'University / Polytechnic',
+        'School Administrator / Partner',
+        'Parent / Guardian'
+      ];
+    }
+
+    function isValidProgram(program) {
+      return program is string && program in [
+        'Artificial Intelligence and Machine Learning',
+        'Coding and Software Development',
+        'Cybersecurity',
+        'Networking and CCNA',
+        'Robotics and Automation',
+        'Computer Assembly and Hardware',
+        'School / Institutional Partnership',
+        'General Enquiry'
+      ];
+    }
+
+    function isValidInquiryType(kind) {
+      return kind is string && kind in [
+        'Student Registration',
+        'Parent Enquiry',
+        'School Partnership',
+        'General Enquiry'
+      ];
+    }
+
+    function isValidStatus(status) {
+      return status is string && status in [
+        'new',
+        'contacted',
+        'enrolled',
+        'archived'
+      ];
+    }
+
+    // Pillar 2: Validation Blueprint for Registration (no existing()/diff() inside helper)
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+        'fullName',
+        'email',
+        'phone',
+        'school',
+        'studentLevel',
+        'preferredProgram',
+        'inquiryType',
+        'message',
+        'status',
+        'adminNotes',
+        'referenceCode',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'fullName',
+        'email',
+        'phone',
+        'school',
+        'studentLevel',
+        'preferredProgram',
+        'inquiryType',
+        'message',
+        'status',
+        'adminNotes',
+        'referenceCode',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+      && data.email is string && data.email.size() >= 5 && data.email.size() <= 150 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+      && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 && data.phone.matches('^[0-9+()\\-\\s]{7,25}$')
+      && data.school is string && data.school.size() >= 2 && data.school.size() <= 150
+      && isValidStudentLevel(data.studentLevel)
+      && isValidProgram(data.preferredProgram)
+      && isValidInquiryType(data.inquiryType)
+      && data.message is string && data.message.size() <= 1500
+      && isValidStatus(data.status)
+      && data.adminNotes is string && data.adminNotes.size() <= 1000
+      && data.referenceCode is string && data.referenceCode.size() >= 12 && data.referenceCode.size() <= 20 && data.referenceCode.matches('^MTECH-[A-Z0-9]{6}$')
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /registrations/{registrationId} ---
+    // Evaluation order: Auth -> Static Validation -> Relational DB Check
+    match /registrations/{registrationId} {
+      allow get: if isSignedIn() && isValidId(registrationId) && isAdmin();
+
+      allow list: if isSignedIn() && isAdmin();
+
+      allow create: if isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && incoming().status == 'new'
+        && incoming().adminNotes == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSignedIn() && isValidId(registrationId) && isAdmin();
+    }
+
+    // --- Collection: /admins/{adminId} ---
+    // RBAC allowlist: readable by self or existing admins; never writable by clients.
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}
